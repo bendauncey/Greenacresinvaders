@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Green Acre Garden Invaders</title>
+
+<!-- PWA meta -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f0f0f">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="GAG Invaders">
+<meta name="format-detection" content="telephone=no">
+
+<style>
+  html, body { margin:0; padding:0; background:#000; height:100%; touch-action:none; }
+  #wrap { position:fixed; inset:0; display:grid; grid-template-rows:1fr auto; }
+  canvas { width:100%; height:100%; display:block; background:#000; }
+  /* On-screen controls */
+  .hud { display:flex; gap:8px; padding:10px; justify-content:center; align-items:center; background:rgba(0,0,0,0.55); }
+  .btn {
+    -webkit-tap-highlight-color: transparent;
+    user-select:none; touch-action:none;
+    width:84px; height:84px; border-radius:12px;
+    border:2px solid #0f0; color:#0f0; font-weight:700;
+    display:flex; align-items:center; justify-content:center;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+    background:rgba(0,20,0,0.35);
+  }
+  .btn:active, .btn[data-active="1"] { background:rgba(0,255,0,0.18); }
+  .btn.small { width:72px; height:72px; }
+  .spacer { width:12px; }
+  @media (min-width:720px) {
+    .btn { width:100px; height:100px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" aria-label="Green Acre Garden Invaders"></canvas>
+  <div class="hud">
+    <div id="btnLeft"  class="btn" aria-label="Move Left">⟵</div>
+    <div id="btnRight" class="btn" aria-label="Move Right">⟶</div>
+    <div class="spacer"></div>
+    <div id="btnFire"  class="btn small" aria-label="Fire">🌱</div>
+  </div>
+</div>
+
+<script>
+/* ===== PWA: register service worker ===== */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+
+/*
+  Green Acre Garden Invaders (PWA)
+  - Retro pixel title via custom 5x7 bitmap font
+  - Vector-art sprites via Canvas Path2D (gardener, mower, chainsaw)
+  - Mobile-first: on-screen buttons + pointer events
+  - Single-file JS (no external assets)
+*/
+
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d', { alpha:false });
+  const DPR = Math.max(1, Math.floor(window.devicePixelRatio || 1));
+  let W = 0, H = 0;
+
+  function resize() {
+    const { clientWidth, clientHeight } = canvas;
+    W = Math.max(320, clientWidth) * DPR;
+    H = Math.max(480, clientHeight) * DPR;
+    canvas.width = W; canvas.height = H;
+  }
+  const ro = new ResizeObserver(resize); ro.observe(canvas);
+  resize();
+
+  // ----- Pixel font (5x7) -----
+  const FONT5x7 = (() => {
+    const map = {};
+    function def(ch, rows) { map[ch] = rows; }
+    const A='01110|10001|10001|11111|10001|10001|10001';
+    const B='11110|10001|11110|10001|10001|10001|11110';
+    const C='01110|10001|10000|10000|10000|10001|01110';
+    const D='11100|10010|10001|10001|10001|10010|11100';
+    const E='11111|10000|11110|10000|10000|10000|11111';
+    const F='11111|10000|11110|10000|10000|10000|10000';
+    const G='01110|10001|10000|10111|10001|10001|01110';
+    const H='10001|10001|11111|10001|10001|10001|10001';
+    const I='11111|00100|00100|00100|00100|00100|11111';
+    const J='00001|00001|00001|00001|10001|10001|01110';
+    const K='10001|10010|10100|11000|10100|10010|10001';
+    const L='10000|10000|10000|10000|10000|10000|11111';
+    const M='10001|11011|10101|10101|10001|10001|10001';
+    const N='10001|11001|10101|10011|10001|10001|10001';
+    const O='01110|10001|10001|10001|10001|10001|01110';
+    const P='11110|10001|10001|11110|10000|10000|10000';
+    const Q='01110|10001|10001|10001|10101|10010|01101';
+    const R='11110|10001|10001|11110|10100|10010|10001';
+    const S='01111|10000|10000|01110|00001|00001|11110';
+    const T='11111|00100|00100|00100|00100|00100|00100';
+    const U='10001|10001|10001|10001|10001|10001|01110';
+    const V='10001|10001|10001|10001|01010|01010|00100';
+    const W='10001|10001|10001|10101|10101|11011|10001';
+    const X='10001|01010|00100|00100|00100|01010|10001';
+    const Y='10001|01010|00100|00100|00100|00100|00100';
+    const Z='11111|00001|00010|00100|01000|10000|11111';
+    const ZERO='01110|10001|10011|10101|11001|10001|01110';
+    const ONE='00100|01100|00100|00100|00100|00100|01110';
+    const TWO='01110|10001|00001|00010|00100|01000|11111';
+    const THREE='11110|00001|00001|01110|00001|00001|11110';
+    const FOUR='00010|00110|01010|10010|11111|00010|00010';
+    const FIVE='11111|10000|11110|00001|00001|10001|01110';
+    const SIX='01110|10000|11110|10001|10001|10001|01110';
+    const SEVEN='11111|00010|00100|00100|01000|01000|01000';
+    const EIGHT='01110|10001|10001|01110|10001|10001|01110';
+    const NINE='01110|10001|10001|01111|00001|00001|01110';
+    const SP='00000|00000|00000|00000|00000|00000|00000';
+    const symbols = {
+      'A':A,'B':B,'C':C,'D':D,'E':E,'F':F,'G':G,'H':H,'I':I,'J':J,'K':K,'L':L,'M':M,'N':N,'O':O,'P':P,'Q':Q,'R':R,'S':S,'T':T,'U':U,'V':V,'W':W,'X':X,'Y':Y,'Z':Z,
+      '0':ZERO,'1':ONE,'2':TWO,'3':THREE,'4':FOUR,'5':FIVE,'6':SIX,'7':SEVEN,'8':EIGHT,'9':NINE,' ':SP
+    };
+    for (const [ch, rows] of Object.entries(symbols)) {
+      symbols[ch] = rows.split('|').map(r => parseInt(r, 2));
+    }
+    return symbols;
+  })();
+
+  function drawPixelText(text, x, y, scale=4, color="#0f0", center=false, shadow=true) {
+    // Monospace 5x7 glyphs with 1px spacing
+    const w = (5+1) * scale;
+    const chars = text.toUpperCase().split('');
+    let totalW = chars.length * w - scale; // last char no trailing space
+    let sx = center ? x - totalW/2 : x;
+    if (shadow) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = "#021";
+      drawPixelText(text, sx+scale, y+scale, scale, "#021", false, false);
+      ctx.restore();
+    }
+    ctx.fillStyle = color;
+    for (const ch of chars) {
+      const glyph = FONT5x7[ch] || FONT5x7[' '];
+      for (let row=0; row<7; row++) {
+        const bits = glyph[row];
+        for (let col=0; col<5; col++) {
+          if (bits & (1 << (4-col))) {
+            ctx.fillRect(sx + col*scale, y + row*scale, scale, scale);
+          }
+        }
+      }
+      sx += w;
+    }
+  }
+
+  // ===== Vector-art sprites using Path2D =====
+  function mowerPath(scale=1) {
+    const p = new Path2D();
+    // Body
+    p.rect(-28*scale, -8*scale, 56*scale, 20*scale);
+    // Handle (angled)
+    p.moveTo(20*scale, -12*scale);
+    p.lineTo(34*scale, -26*scale);
+    p.lineTo(38*scale, -22*scale);
+    p.lineTo(24*scale, -8*scale);
+    p.closePath();
+    // Wheels
+    const leftWheel = new Path2D();
+    leftWheel.arc(-18*scale, 16*scale, 8*scale, 0, Math.PI*2);
+    const rightWheel = new Path2D();
+    rightWheel.arc(18*scale, 16*scale, 8*scale, 0, Math.PI*2);
+    return { body:p, leftWheel, rightWheel };
+  }
+  function chainsawPath(scale=1) {
+    const p = new Path2D();
+    // Body
+    p.rect(-22*scale, -10*scale, 44*scale, 22*scale);
+    // Front bar
+    const bar = new Path2D();
+    bar.rect(22*scale, -4*scale, 28*scale, 8*scale);
+    // Handle
+    const h = new Path2D();
+    h.moveTo(-26*scale,-14*scale);
+    h.lineTo(-14*scale,-14*scale);
+    h.lineTo(-14*scale,-10*scale);
+    h.lineTo(-26*scale,-10*scale);
+    h.closePath();
+    return { body:p, bar, handle:h };
+  }
+  function gardenerPath(scale=1) {
+    const torso = new Path2D();
+    torso.roundRect(-18*scale, -28*scale, 36*scale, 24*scale, 4*scale);
+    const legs = new Path2D();
+    legs.roundRect(-16*scale, -4*scale, 32*scale, 8*scale, 3*scale);
+    const head = new Path2D();
+    head.roundRect(-10*scale, -40*scale, 20*scale, 10*scale, 3*scale);
+    const cap = new Path2D();
+    cap.rect(-12*scale, -44*scale, 24*scale, 3*scale);
+    cap.rect(0, -41*scale, 14*scale, 2*scale); // visor
+    const handL = new Path2D();
+    handL.roundRect(-24*scale, -20*scale, 6*scale, 6*scale, 2*scale);
+    const handR = new Path2D();
+    handR.roundRect(18*scale, -20*scale, 6*scale, 6*scale, 2*scale);
+    return { torso, legs, head, cap, handL, handR };
+  }
+
+  // Render helpers (colors & strokes for vector look)
+  function drawGardener(x,y,s,color) {
+    const g = gardenerPath(s);
+    ctx.save(); ctx.translate(x,y);
+    ctx.fillStyle = color || '#3ad65a'; ctx.strokeStyle = '#0a3'; ctx.lineWidth = 2*s;
+    ctx.fill(g.torso); ctx.stroke(g.torso);
+    ctx.fillStyle = '#2d6b46'; ctx.fill(g.legs); ctx.stroke(g.legs);
+    ctx.fillStyle = '#f1c27d'; ctx.fill(g.head); ctx.stroke(g.head);
+    ctx.fillStyle = '#09aaff'; ctx.fill(g.cap); ctx.stroke(g.cap);
+    ctx.fill(g.handL); ctx.fill(g.handR);
+    ctx.restore();
+  }
+
+  function drawMower(x,y,s,alive=true) {
+    const m = mowerPath(s);
+    ctx.save(); ctx.translate(x,y);
+    ctx.fillStyle = alive ? '#19c447' : '#0c5b2a';
+    ctx.strokeStyle = alive ? '#0b712c' : '#06361a'; ctx.lineWidth = 3*s;
+    ctx.fill(m.body); ctx.stroke(m.body);
+    ctx.fillStyle = '#fff'; ctx.fill(m.leftWheel); ctx.fill(m.rightWheel);
+    ctx.restore();
+  }
+
+  function drawChainsaw(x,y,s,alive=true) {
+    const c = chainsawPath(s);
+    ctx.save(); ctx.translate(x,y);
+    ctx.fillStyle = alive ? '#ffa23a' : '#a36a2a';
+    ctx.strokeStyle = alive ? '#7a4608' : '#4e2e08'; ctx.lineWidth = 3*s;
+    ctx.fill(c.body); ctx.stroke(c.body);
+    ctx.fillStyle = '#ddd'; ctx.fill(c.bar); ctx.stroke(c.bar);
+    ctx.fillStyle = '#222'; ctx.fill(c.handle);
+    // chain teeth
+    ctx.fillStyle = '#bbb';
+    for (let i=0;i<6;i++) ctx.fillRect(28*s + i*6*s, -2*s, 2*s, 4*s);
+    ctx.restore();
+  }
+
+  // ----- Game state -----
+  const keys = { left:false, right:false, fire:false };
+  let leftHeld = false, rightHeld = false, fireHeld = false;
+
+  const btnLeft  = document.getElementById('btnLeft');
+  const btnRight = document.getElementById('btnRight');
+  const btnFire  = document.getElementById('btnFire');
+
+  function bindButton(el, flagSetter) {
+    const setActive = v => el.setAttribute('data-active', v ? '1' : '0');
+    const onDown = (e)=>{ e.preventDefault(); flagSetter(true); setActive(true); };
+    const onUp   = (e)=>{ e.preventDefault(); flagSetter(false); setActive(false); };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointerup', onUp);
+    el.addEventListener('pointerleave', ()=>{ flagSetter(false); setActive(false); });
+  }
+  bindButton(btnLeft, v => leftHeld = v);
+  bindButton(btnRight, v => rightHeld = v);
+  bindButton(btnFire, v => fireHeld = v);
+
+  window.addEventListener('keydown', (e)=>{
+    if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = true;
+    if (e.key === 'ArrowRight'|| e.key === 'd') rightHeld = true;
+    if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w') fireHeld = true;
+  });
+  window.addEventListener('keyup', (e)=>{
+    if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = false;
+    if (e.key === 'ArrowRight'|| e.key === 'd') rightHeld = false;
+    if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w') fireHeld = false;
+  });
+
+  const STATE = { MENU:0, PLAY:1, GAMEOVER:2, WIN:3 };
+  let state = STATE.MENU;
+
+  const player = {
+    x: 0, y: 0, w: 28, h: 26, speed: 0.5, cooldown: 0,
+    lives: 3, score: 0, fireRateMs: 300
+  };
+  const bullets = [];   // {x,y,vx,vy,w,h, from:'p'|'e'}
+  const invaders = [];  // {x,y,w,h,type,alive}
+  let invDir = 1, invSpeed = 0.12, invStepDown = 12, invBoundary = {min:0, max:0};
+  let wave = 1;
+
+  function resetPlayer() {
+    player.x = W/2; player.y = H - 110; player.cooldown = 0;
+    player.lives = Math.max(1, player.lives);
+  }
+
+  function buildWave(n) {
+    invaders.length = 0;
+    const cols = 10, rows = 5;
+    const gapX = 52 * DPR, gapY = 42 * DPR;
+    const startX = (W - (cols-1)*gapX) / 2;
+    const startY = 120 * DPR;
+    for (let r=0;r<rows;r++) {
+      for (let c=0;c<cols;c++) {
+        const type = (r < 2) ? 'chainsaw' : 'lawnmower';
+        invaders.push({
+          x: startX + c*gapX,
+          y: startY + r*gapY,
+          w: 42*DPR, h: 28*DPR,
+          type, alive:true
+        });
+      }
+    }
+    invDir = 1;
+    invSpeed = 0.08 * DPR + (n-1) * 0.02 * DPR;
+    invStepDown = 18 * DPR;
+    computeBounds();
+  }
+
+  function computeBounds() {
+    let min = Infinity, max = -Infinity;
+    for (const v of invaders) if (v.alive) {
+      min = Math.min(min, v.x - v.w/2);
+      max = Math.max(max, v.x + v.w/2);
+    }
+    invBoundary.min = isFinite(min) ? min : 0;
+    invBoundary.max = isFinite(max) ? max : W;
+  }
+
+  function aabb(a,b) {
+    return Math.abs(a.x-b.x) < (a.w+b.w)/2 && Math.abs(a.y-b.y) < (a.h+b.h)/2;
+  }
+
+  function fireBullet(x,y, vy, from='p') {
+    bullets.push({ x, y, vx:0, vy, w:6*DPR, h:14*DPR, from });
+  }
+
+  function enemyFireLogic(dt) {
+    // occasional enemy shots from lowest alive in random columns
+    if (Math.random() < 0.0025 * dt) {
+      const cols = {};
+      for (const v of invaders) if (v.alive) {
+        const key = Math.round(v.x/50);
+        if (!cols[key] || cols[key].y < v.y) cols[key] = v;
+      }
+      const list = Object.values(cols);
+      if (list.length) {
+        const shooter = list[Math.floor(Math.random()*list.length)];
+        fireBullet(shooter.x, shooter.y + shooter.h/2, 0.34*DPR, 'e');
+      }
+    }
+  }
+
+  function drawInvader(v) {
+    const s = 1.0*DPR;
+    if (v.type === 'lawnmower') drawMower(v.x, v.y, s, v.alive);
+    else drawChainsaw(v.x, v.y, s, v.alive);
+  }
+
+  // ----- Game loop -----
+  let tPrev = performance.now();
+
+  function update(dt) {
+    // Input → player movement
+    const m = (leftHeld ? -1 : 0) + (rightHeld ? 1 : 0);
+    player.x += m * player.speed * dt * DPR * 0.6;
+    player.x = Math.max(40*DPR, Math.min(W - 40*DPR, player.x));
+
+    // Fire
+    player.cooldown -= dt;
+    if (fireHeld && player.cooldown <= 0) {
+      fireBullet(player.x, player.y - 40*DPR, -0.9*DPR, 'p');
+      player.cooldown = player.fireRateMs;
+    }
+
+    // Invaders movement
+    let hitEdge = false;
+    for (const v of invaders) if (v.alive) {
+      v.x += invDir * invSpeed * dt;
+    }
+    computeBounds();
+    if (invBoundary.min < 20*DPR || invBoundary.max > W - 20*DPR) {
+      hitEdge = true;
+    }
+    if (hitEdge) {
+      invDir *= -1;
+      for (const v of invaders) if (v.alive) v.y += invStepDown;
+    }
+
+    // Bullets
+    for (const b of bullets) {
+      b.x += b.vx * dt; b.y += b.vy * dt;
+    }
+    // Collisions
+    for (const b of bullets) {
+      if (b.from === 'p') {
+        for (const v of invaders) if (v.alive) {
+          if (aabb({x:b.x,y:b.y,w:b.w,h:b.h}, {x:v.x,y:v.y,w:v.w,h:v.h})) {
+            v.alive = false;
+            b.y = -99999; // remove
+            player.score += (v.type==='chainsaw'? 30: 20);
+            break;
+          }
+        }
+      } else { // enemy bullet
+        const pBox = { x:player.x, y:player.y, w: player.w*DPR, h: player.h*DPR };
+        if (aabb({x:b.x,y:b.y,w:b.w,h:b.h}, pBox)) {
+          b.y = 99999;
+          player.lives -= 1;
+          if (player.lives <= 0) {
+            state = STATE.GAMEOVER;
+          } else {
+            player.x = W/2;
+          }
+        }
+      }
+    }
+    // Clean bullets
+    for (let i=bullets.length-1;i>=0;i--) {
+      if (bullets[i].y < -50*DPR || bullets[i].y > H+50*DPR) bullets.splice(i,1);
+    }
+
+    // Enemy reaches player line?
+    for (const v of invaders) if (v.alive && v.y + v.h/2 >= player.y - 10*DPR) {
+      state = STATE.GAMEOVER;
+    }
+
+    // Enemy fire chance
+    enemyFireLogic(dt);
+
+    // Next wave?
+    if (state === STATE.PLAY && invaders.every(v => !v.alive)) {
+      wave++;
+      player.lives = Math.min(player.lives+1, 5);
+      buildWave(wave);
+    }
+  }
+
+  function draw() {
+    // bg
+    ctx.fillStyle = "#000"; ctx.fillRect(0,0,W,H);
+
+    if (state === STATE.MENU) {
+      drawPixelText("GREEN ACRE", W/2, H*0.18, 6*DPR, "#0f0", true);
+      drawPixelText("GARDEN INVADERS", W/2, H*0.18 + 64*DPR, 6*DPR, "#0f0", true);
+      drawPixelText("1 PLAYER", W/2, H*0.45, 4*DPR, "#0f0", true);
+      drawPixelText("SCORE ADVANCE TABLE", W/2, H*0.58, 3*DPR, "#0f0", true);
+      // demo sprites
+      const cx = W/2;
+      drawMower(cx-100*DPR, H*0.66, 1.0*DPR, true);
+      drawChainsaw (cx+  60*DPR, H*0.66, 1.0*DPR, true);
+      drawPixelText("= 20 PTS", cx-60*DPR, H*0.66+30*DPR, 3*DPR, "#0f0", false);
+      drawPixelText("= 30 PTS", cx+ 80*DPR, H*0.66+30*DPR, 3*DPR, "#0f0", false);
+      drawPixelText("\u25B6 TAP TO START", W/2, H*0.86, 4*DPR, "#0f0", true);
+      return;
+    }
+
+    // HUD (top)
+    drawPixelText(`SCORE  ${player.score.toString().padStart(5,'0')}`, 16*DPR, 16*DPR, 3*DPR, "#0f0", false);
+    drawPixelText(`LIVES  ${player.lives}`, W - 180*DPR, 16*DPR, 3*DPR, "#0f0", false);
+    drawPixelText(`WAVE ${wave}`, W/2 - 60*DPR, 16*DPR, 3*DPR, "#0f0", false);
+
+    // player
+    drawGardener(player.x, player.y, 1*DPR, '#3bdc5f');
+
+    // invaders
+    for (const v of invaders) if (v.alive) drawInvader(v);
+
+    // bullets
+    ctx.fillStyle = "#0f0";
+    for (const b of bullets) {
+      ctx.fillRect(b.x - b.w/2, b.y - b.h/2, b.w, b.h);
+    }
+
+    if (state === STATE.GAMEOVER) {
+      drawPixelText("GAME OVER", W/2, H*0.42, 6*DPR, "#f33", true);
+      drawPixelText("TAP TO RESTART", W/2, H*0.52, 4*DPR, "#0f0", true);
+    } else if (state === STATE.WIN) {
+      drawPixelText("YOU WIN!", W/2, H*0.42, 6*DPR, "#0f0", true);
+      drawPixelText("TAP TO PLAY AGAIN", W/2, H*0.52, 4*DPR, "#0f0", true);
+    }
+  }
+
+  function loop(ts) {
+    const dt = Math.min(50, ts - tPrev);
+    tPrev = ts;
+    if (state === STATE.PLAY) {
+      keys.left = leftHeld; keys.right = rightHeld; keys.fire = fireHeld;
+      update(dt);
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function startGame() {
+    player.score = 0;
+    player.lives = 3;
+    wave = 1;
+    bullets.length = 0;
+    resetPlayer();
+    buildWave(wave);
+    state = STATE.PLAY;
+  }
+
+  // Position player baseline
+  resetPlayer();
+
+  function handleStartTap(e) {
+    e.preventDefault();
+    if (state === STATE.MENU || state === STATE.GAMEOVER || state === STATE.WIN) {
+      startGame();
+    }
+  }
+  canvas.addEventListener('pointerdown', handleStartTap);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === STATE.PLAY) {
+      state = STATE.MENU;
+    }
+  });
+
+  let tPrev = performance.now();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
